@@ -144,7 +144,7 @@ func _on_peer_connected(id: int) -> void:
 		for existing in players_root.get_children():
 			_spawn_existing.rpc_id(id, int(existing.name), existing.global_position)
 
-@rpc("authority", "call_remote", "reliable")
+@rpc("authority", "call_local", "reliable")
 func _spawn_player(id: int) -> void:
 	if players_root.has_node(str(id)):
 		return
