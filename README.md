@@ -42,4 +42,4 @@ ENet aqui serve como base para testes em rede local. O botão de host não publi
 6. Implementar sessão/âncoras compartilhadas para AR presencial.
 7. Otimizar e gerar APK assinado para testes.
 
-**Importante:** esta versão ainda não contém AR funcional nem multiplayer público. A integração AR depende de plugin Android compatível e testes em aparelho com suporte ARCore.
+**Risco técnico de AR:** a documentação oficial informa que o plugin ARCore para Godot não é mantido pela Godot Foundation e está sem desenvolvimento ativo. Portanto, a parte mais arriscada da migração é validar uma integração Android compatível; se o plugin não funcionar nos aparelhos-alvo, será necessário manter um módulo Android nativo ou rever a tecnologia de AR. Esta versão ainda não contém AR funcional nem multiplayer público.
