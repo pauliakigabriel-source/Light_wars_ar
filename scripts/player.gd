@@ -1,13 +1,22 @@
 extends CharacterBody3D
+## Mobile-first player controller with on-screen hold controls.
 
 const SPEED := 5.5
 const JUMP_VELOCITY := 4.5
 const SYNC_RATE := 0.06
+
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var sync_clock := 0.0
 var remote_target := Vector3.ZERO
 
 func _ready() -> void:
+	_build_visual()
+	remote_target = global_position
+	if is_multiplayer_authority():
+		_build_camera()
+		_build_touch_controls()
+
+func _build_visual() -> void:
 	var body_mesh := MeshInstance3D.new()
 	var capsule := CapsuleMesh.new()
 	capsule.radius = 0.38
@@ -27,13 +36,52 @@ func _ready() -> void:
 	collision.shape = capsule_shape
 	collision.position.y = 0.85
 	add_child(collision)
-	remote_target = global_position
-	if is_multiplayer_authority():
-		var camera := Camera3D.new()
-		camera.position = Vector3(0, 2.3, 5.5)
-		camera.rotation_degrees.x = -15
-		camera.current = true
-		add_child(camera)
+
+func _build_camera() -> void:
+	var camera := Camera3D.new()
+	camera.position = Vector3(0, 2.3, 5.5)
+	camera.rotation_degrees.x = -15
+	camera.current = true
+	add_child(camera)
+
+func _build_touch_controls() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "TouchControls"
+	add_child(layer)
+	var ui := Control.new()
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(ui)
+	_make_hold_button(ui, "◀", "move_left", 24, -104, false)
+	_make_hold_button(ui, "▶", "move_right", 168, -104, false)
+	_make_hold_button(ui, "▲", "move_forward", 96, -176, false)
+	_make_hold_button(ui, "▼", "move_back", 96, -104, false)
+	_make_hold_button(ui, "PULAR", "ui_accept", -104, -104, true)
+
+func _make_hold_button(parent: Control, caption: String, action: String, x: float, y: float, right_side: bool) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(68, 68)
+	button.focus_mode = Control.FOCUS_NONE
+	if right_side:
+		button.anchor_left = 1.0
+		button.anchor_top = 1.0
+		button.anchor_right = 1.0
+		button.anchor_bottom = 1.0
+		button.offset_left = x
+		button.offset_top = y
+		button.offset_right = x + 76
+		button.offset_bottom = y + 68
+	else:
+		button.anchor_top = 1.0
+		button.anchor_bottom = 1.0
+		button.offset_left = x
+		button.offset_top = y
+		button.offset_right = x + 68
+		button.offset_bottom = y + 68
+	parent.add_child(button)
+	button.button_down.connect(func(): Input.action_press(action))
+	button.button_up.connect(func(): Input.action_release(action))
+	button.tree_exiting.connect(func(): Input.action_release(action))
 
 func _physics_process(delta: float) -> void:
 	if is_multiplayer_authority():
