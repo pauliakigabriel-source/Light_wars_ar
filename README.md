@@ -1,6 +1,6 @@
 # LIGHT WARS AR — migração para Godot
 
-**Versão 0.1: fundação inicial, ainda não é o jogo completo.**
+**Versão 0.2: fundação de lobby e HUD mobile; ainda não é o jogo completo.**
 
 ## Objetivos
 - Android; partidas de até 8 jogadores.
@@ -16,6 +16,8 @@
 - Transporte ENet e estrutura inicial de até 8 participantes.
 - Personagem 3D básico com sincronização inicial de posição.
 - Controles touch virtuais para movimentação e salto.
+- HUD de partida com contador de jogadores (0–8) e botão para sair da sala.
+- Tratamento básico de falha de conexão, desconexão do host e saída voluntária.
 
 ## Ainda não implementado
 - ARCore, detecção de superfícies e âncoras.
@@ -36,7 +38,7 @@ ENet aqui serve como base para testes em rede local. O botão de host não publi
 
 ## Plano de etapas
 1. Validar abertura e execução no Godot Android Editor.
-2. Criar controles touch, câmera e HUD mobile.
+2. Refinar controles touch, câmera e HUD mobile (HUD inicial adicionado; falta validar no aparelho).
 3. Validar sincronização de 8 clientes e implementar combate.
 4. Adicionar infraestrutura online pública (servidor/relay e matchmaking).
 5. Integrar ARCore e detecção de planos em aparelhos compatíveis.
