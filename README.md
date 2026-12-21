@@ -15,6 +15,7 @@
 - Menu para criar sala ou conectar por IP.
 - Transporte ENet e estrutura inicial de até 8 participantes.
 - Personagem 3D básico com sincronização inicial de posição.
+- Controles touch virtuais para movimentação e salto.
 
 ## Ainda não implementado
 - ARCore, detecção de superfícies e âncoras.
