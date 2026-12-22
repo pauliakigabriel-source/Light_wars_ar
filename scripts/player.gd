@@ -256,7 +256,12 @@ func _update_vitals() -> void:
 		label.visible = health > 0
 	if vitals_label != null:
 		vitals_label.text = "VIDA %d   COLETE %d" % [health, armor]
-	visible = health > 0 or not is_multiplayer_authority()
+	visible = health > 0
+	var body := get_node_or_null("BodyMesh") as MeshInstance3D
+	if body != null:
+		body.visible = health > 0 and not is_multiplayer_authority()
+	if label != null:
+		label.visible = health > 0 and not is_multiplayer_authority()
 
 func _try_pickup() -> void:
 	if camera == null:
