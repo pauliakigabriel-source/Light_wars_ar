@@ -5,6 +5,7 @@ const PORT := 2456
 const MAX_PLAYERS := 8
 var peer: ENetMultiplayerPeer
 var players_root: Node3D
+var world_root: Node3D
 var menu: Control
 var status_label: Label
 var ip_input: LineEdit
@@ -22,14 +23,15 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 func _build_arena() -> void:
-	var world := Node3D.new()
-	world.name = "World"
-	add_child(world)
+	world_root = Node3D.new()
+	world_root.name = "World"
+	add_child(world_root)
 	players_root = Node3D.new()
 	players_root.name = "Players"
-	world.add_child(players_root)
+	world_root.add_child(players_root)
+
 	var floor_body := StaticBody3D.new()
-	world.add_child(floor_body)
+	world_root.add_child(floor_body)
 	var mesh := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(24, 24)
@@ -45,14 +47,16 @@ func _build_arena() -> void:
 	floor_collision.shape = floor_shape
 	floor_collision.position.y = -0.1
 	floor_body.add_child(floor_collision)
+
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -25, 0)
 	sun.light_energy = 1.3
-	world.add_child(sun)
+	world_root.add_child(sun)
+
 	for i in range(8):
 		var obstacle := StaticBody3D.new()
 		obstacle.position = Vector3(cos(i * TAU / 8.0) * 6.0, 0.8, sin(i * TAU / 8.0) * 6.0)
-		world.add_child(obstacle)
+		world_root.add_child(obstacle)
 		var block_mesh := MeshInstance3D.new()
 		var cube := BoxMesh.new()
 		cube.size = Vector3(1.5, 1.6, 1.5)
@@ -68,6 +72,44 @@ func _build_arena() -> void:
 		shape.size = cube.size
 		collision.shape = shape
 		obstacle.add_child(collision)
+
+	_create_pickup("Heal_1", "heal", Vector3(-4, 0.45, -4))
+	_create_pickup("Heal_2", "heal", Vector3(4, 0.45, 4))
+	_create_pickup("Armor_1", "armor", Vector3(4, 0.45, -4))
+	_create_pickup("Armor_2", "armor", Vector3(-4, 0.45, 4))
+
+func _create_pickup(pickup_name: String, kind: String, at: Vector3) -> void:
+	var pickup := Area3D.new()
+	pickup.name = pickup_name
+	pickup.add_to_group("loot")
+	pickup.set_meta("loot_kind", kind)
+	pickup.position = at
+	world_root.add_child(pickup)
+
+	var mesh := MeshInstance3D.new()
+	var material := StandardMaterial3D.new()
+	material.emission_enabled = true
+	if kind == "heal":
+		var orb := SphereMesh.new()
+		orb.radius = 0.32
+		orb.height = 0.64
+		mesh.mesh = orb
+		material.albedo_color = Color(0.1, 1.0, 0.25)
+		material.emission = Color(0.0, 0.8, 0.12)
+	else:
+		var box := BoxMesh.new()
+		box.size = Vector3(0.65, 0.45, 0.3)
+		mesh.mesh = box
+		material.albedo_color = Color(0.1, 0.55, 1.0)
+		material.emission = Color(0.0, 0.25, 1.0)
+	mesh.material_override = material
+	pickup.add_child(mesh)
+
+	var collision := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = 1.0
+	collision.shape = shape
+	pickup.add_child(collision)
 
 func _build_menu() -> void:
 	menu = Control.new()
@@ -111,13 +153,11 @@ func _build_hud() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.hide()
 	add_child(hud)
-
 	player_count_label = Label.new()
 	player_count_label.position = Vector2(18, 14)
 	player_count_label.add_theme_font_size_override("font_size", 20)
 	player_count_label.text = "JOGADORES: 0/8"
 	hud.add_child(player_count_label)
-
 	var leave_button := Button.new()
 	leave_button.text = "SAIR"
 	leave_button.anchor_left = 1.0
@@ -203,6 +243,37 @@ func _spawn_existing(id: int, at: Vector3) -> void:
 	players_root.add_child(player)
 	player.global_position = at
 	_update_player_count()
+
+func _request_pickup(pickup_name: String) -> void:
+	if multiplayer.is_server():
+		_server_pickup(pickup_name, 1)
+	else:
+		_request_pickup_rpc.rpc_id(1, pickup_name)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_pickup_rpc(pickup_name: String) -> void:
+	if not multiplayer.is_server():
+		return
+	_server_pickup(pickup_name, multiplayer.get_remote_sender_id())
+
+func _server_pickup(pickup_name: String, player_id: int) -> void:
+	var pickup := world_root.get_node_or_null(pickup_name) as Area3D
+	var player := players_root.get_node_or_null(str(player_id))
+	if pickup == null or player == null:
+		return
+	if player.global_position.distance_to(pickup.global_position) > 2.2:
+		return
+	var kind: String = pickup.get_meta("loot_kind", "")
+	if player.has_method("_apply_loot"):
+		var accepted: bool = player._apply_loot(kind)
+		if accepted:
+			_remove_pickup.rpc(pickup_name)
+
+@rpc("authority", "call_local", "reliable")
+func _remove_pickup(pickup_name: String) -> void:
+	var pickup := world_root.get_node_or_null(pickup_name)
+	if pickup != null:
+		pickup.queue_free()
 
 func _on_peer_disconnected(id: int) -> void:
 	if players_root.has_node(str(id)):
