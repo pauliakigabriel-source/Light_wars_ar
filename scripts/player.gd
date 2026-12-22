@@ -1,15 +1,22 @@
 extends CharacterBody3D
-## Mobile-first player controller with on-screen hold controls.
+## Controlador mobile, sincronização básica e combate hitscan inicial.
 
 const SPEED := 5.5
 const JUMP_VELOCITY := 4.5
 const SYNC_RATE := 0.06
+const SHOT_RANGE := 30.0
+const SHOT_DAMAGE := 25
+const SHOT_COOLDOWN_MS := 350
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var sync_clock := 0.0
 var remote_target := Vector3.ZERO
+var camera: Camera3D
+var health := 100
+var last_shot_msec := 0
 
 func _ready() -> void:
+	add_to_group("players")
 	_build_visual()
 	remote_target = global_position
 	if is_multiplayer_authority():
@@ -29,6 +36,7 @@ func _build_visual() -> void:
 	body_mesh.material_override = material
 	body_mesh.position.y = 0.85
 	add_child(body_mesh)
+
 	var collision := CollisionShape3D.new()
 	var capsule_shape := CapsuleShape3D.new()
 	capsule_shape.radius = 0.38
@@ -37,8 +45,16 @@ func _build_visual() -> void:
 	collision.position.y = 0.85
 	add_child(collision)
 
+	var health_text := Label3D.new()
+	health_text.name = "HealthText"
+	health_text.text = "100 HP"
+	health_text.position = Vector3(0, 2.0, 0)
+	health_text.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	health_text.font_size = 32
+	add_child(health_text)
+
 func _build_camera() -> void:
-	var camera := Camera3D.new()
+	camera = Camera3D.new()
 	camera.position = Vector3(0, 2.3, 5.5)
 	camera.rotation_degrees.x = -15
 	camera.current = true
@@ -56,6 +72,21 @@ func _build_touch_controls() -> void:
 	_make_hold_button(ui, "▲", "move_forward", 96, -176, false)
 	_make_hold_button(ui, "▼", "move_back", 96, -104, false)
 	_make_hold_button(ui, "PULAR", "ui_accept", -104, -104, true)
+
+	var fire_button := Button.new()
+	fire_button.text = "ATIRAR"
+	fire_button.custom_minimum_size = Vector2(88, 68)
+	fire_button.anchor_left = 1.0
+	fire_button.anchor_top = 1.0
+	fire_button.anchor_right = 1.0
+	fire_button.anchor_bottom = 1.0
+	fire_button.offset_left = -112
+	fire_button.offset_top = -184
+	fire_button.offset_right = -24
+	fire_button.offset_bottom = -116
+	fire_button.focus_mode = Control.FOCUS_NONE
+	fire_button.pressed.connect(_fire_weapon)
+	ui.add_child(fire_button)
 
 func _make_hold_button(parent: Control, caption: String, action: String, x: float, y: float, right_side: bool) -> void:
 	var button := Button.new()
@@ -112,7 +143,71 @@ func _move_local(delta: float) -> void:
 		velocity.y = JUMP_VELOCITY
 	move_and_slide()
 
+func _fire_weapon() -> void:
+	if health <= 0 or camera == null:
+		return
+	var direction := -camera.global_transform.basis.z.normalized()
+	if multiplayer.is_server():
+		_server_process_shot(direction, multiplayer.get_unique_id())
+	else:
+		_request_shot.rpc_id(1, direction)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_shot(direction: Vector3) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if sender_id != get_multiplayer_authority():
+		return
+	_server_process_shot(direction, sender_id)
+
+func _server_process_shot(direction: Vector3, shooter_id: int) -> void:
+	var now := Time.get_ticks_msec()
+	if now - last_shot_msec < SHOT_COOLDOWN_MS or health <= 0:
+		return
+	if direction.length_squared() < 0.9 or direction.length_squared() > 1.1:
+		return
+	last_shot_msec = now
+
+	var origin := global_position + Vector3(0, 1.25, 0)
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction.normalized() * SHOT_RANGE)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+
+	var target := hit.get("collider") as Node
+	if target == null or not target.is_in_group("players") or target == self:
+		return
+	if not target.has_method("_receive_server_damage"):
+		return
+	target._receive_server_damage(SHOT_DAMAGE, shooter_id)
+
+func _receive_server_damage(amount: int, attacker_id: int) -> void:
+	if not multiplayer.is_server() or health <= 0:
+		return
+	health = max(health - amount, 0)
+	_set_health_display(health)
+	rpc("_set_health_from_server", health)
+	if health == 0:
+		print("[LIGHT WARS AR] Jogador %s eliminado por %s" % [name, attacker_id])
+
+@rpc("any_peer", "call_remote", "reliable")
+func _set_health_from_server(new_health: int) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	health = clampi(new_health, 0, 100)
+	_set_health_display(health)
+
+func _set_health_display(value: int) -> void:
+	var label := get_node_or_null("HealthText") as Label3D
+	if label != null:
+		label.text = "%d HP" % value
+	visible = value > 0
+
 @rpc("authority", "call_remote", "unreliable")
 func _sync_state(pos: Vector3, yaw: float) -> void:
 	remote_target = pos
 	rotation.y = yaw
+	if multiplayer.is_server():
+		global_position = pos
